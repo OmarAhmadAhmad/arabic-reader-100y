@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>واحة القراءة العربية (7–14 سنة)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body data-theme="light">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-badge">ع</span>
+      <div>
+        <h1>واحة القراءة العربية</h1>
+        <p class="subtitle">متعة القراءة وثراء الجذور (7–14 سنة)</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <select id="ageFilter" aria-label="الفئة العمرية">
+        <option value="all">كل الأعمار (7–14)</option>
+        <option value="7-10">الناشئة الصغار (7–10)</option>
+        <option value="11-14">اليافعون (11–14)</option>
+      </select>
+
+      <button id="themeToggle" type="button" class="btn btn-ghost">الوضع الليلي</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="stats-bar" id="statsBar">
+      <div>قصص مكتملة: <strong id="completedCount">0</strong></div>
+      <div>جذور مكتسبة: <strong id="rootsCount">0</strong></div>
+    </section>
+
+    <section id="libraryView" class="grid"></section>
+
+    <article id="readerView" class="reader hidden">
+      <div class="reader-top">
+        <button id="backBtn" type="button" class="btn btn-secondary">← العودة للمكتبة</button>
+        <div class="reader-tools">
+          <select id="diacriticsMode" aria-label="مستوى التشكيل">
+            <option value="full">تشكيل كامل</option>
+            <option value="light">تشكيل خفيف</option>
+            <option value="plain">بدون تشكيل</option>
+          </select>
+          <button id="fontSmaller" type="button" class="btn btn-ghost">أ-</button>
+          <button id="fontLarger" type="button" class="btn btn-ghost">أ+</button>
+          <button id="speakBtn" type="button" class="btn btn-primary">استماع</button>
+        </div>
+      </div>
+
+      <h2 id="storyTitle"></h2>
+      <div id="storyMeta" class="meta"></div>
+      <div id="storyBody" class="story-body"></div>
+
+      <section class="roots-panel">
+        <h3>جذور القصة (انقر على الكلمة في النص أو هنا)</h3>
+        <div id="rootsList" class="roots-chips"></div>
+      </section>
+
+      <section class="quiz-panel">
+        <h3>أسئلة سريعة بعد القراءة</h3>
+        <div id="quizList"></div>
+      </section>
+
+      <div class="reader-footer">
+        <button id="completeBtn" type="button" class="btn btn-primary">تمت القراءة وحفظ الإنجاز</button>
+        <button id="reportBtn" type="button" class="btn btn-ghost">تنبيه لغوي</button>
+      </div>
+    </article>
+  </main>
+
+  <div id="rootModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button id="closeModal" type="button" class="close-btn">✕</button>
+      <div id="modalContent"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
