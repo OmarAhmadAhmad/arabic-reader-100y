@@ -78,6 +78,35 @@
     </div>
   </div>
 
+  <div id="feedbackModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <button id="closeFeedbackModal" type="button" class="close-btn">✕</button>
+      <h3>تنبيه لغوي سريع</h3>
+      <p class="subtitle">ساعدنا في ضبط التشكيل أو الجذر أو المعنى في هذه القصة.</p>
+
+      <form id="feedbackForm" style="display:flex; flex-direction:column; gap:0.75rem; margin-top:1rem;">
+        <select id="issueType" aria-label="نوع الملاحظة">
+          <option value="diacritics">تشكيل أو حركة إعرابية</option>
+          <option value="root">جذر لغوي أو اشتقاق</option>
+          <option value="meaning">معنى كلمة أو وضوح الفكرة</option>
+          <option value="other">ملاحظة أخرى</option>
+        </select>
+
+        <textarea
+          id="feedbackNote"
+          rows="4"
+          maxlength="600"
+          placeholder="اكتب الكلمة أو الملاحظة بوضوح (5 إلى 600 حرف)..."
+          required
+          style="width:100%; padding:0.65rem; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-family:inherit;"
+        ></textarea>
+
+        <button type="submit" id="submitFeedbackBtn" class="btn btn-primary">إرسال التنبيه</button>
+        <p id="feedbackStatus" class="subtitle"></p>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>
