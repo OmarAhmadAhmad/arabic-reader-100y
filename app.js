@@ -1,5 +1,14 @@
 const STORAGE_KEY = "arabic_reader_progress_v1";
 
+const SUPABASE_URL = "https://ltzfdcpepxsdfxpyhmtz.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx0emZkY3BlcHhzZGZ4cHlobXR6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc0MjM2NDcsImV4cCI6MjExMjk5OTY0N30.ph161u6eh661b31gBZPRw59S0mGSZkHEU4oxjUJV-e4";
+
+const SUPABASE_HEADERS = {
+  "Content-Type": "application/json",
+  "apikey": SUPABASE_ANON_KEY,
+  "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+};
+
 const state = {
   stories: [],
   currentStory: null,
@@ -26,6 +35,50 @@ function saveProgress() {
 function renderStats() {
   document.getElementById("completedCount").textContent = state.progress.completed.length;
   document.getElementById("rootsCount").textContent = state.progress.roots.length;
+}
+
+function isSupabaseConfigured() {
+  return (
+    SUPABASE_URL.startsWith("https://") &&
+    !SUPABASE_URL.includes("YOUR_PROJECT_REF") &&
+    !SUPABASE_ANON_KEY.includes("YOUR_SUPABASE_ANON_KEY")
+  );
+}
+
+async function sendLinguisticFeedback({ storyId, issueType, note }) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false, offlineOrUnconfigured: true };
+  }
+
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/linguistic_feedback`, {
+    method: "POST",
+    headers: {
+      ...SUPABASE_HEADERS,
+      "Prefer": "return=minimal"
+    },
+    body: JSON.stringify({
+      story_id: storyId,
+      issue_type: issueType,
+      note: note.trim(),
+      status: "open"
+    })
+  });
+
+  return { ok: response.ok, status: response.status };
+}
+
+async function syncCompletionToSupabase(storyId) {
+  if (!isSupabaseConfigured()) return;
+
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/rpc/increment_story_completion`, {
+      method: "POST",
+      headers: SUPABASE_HEADERS,
+      body: JSON.stringify({ target_story_id: storyId })
+    });
+  } catch {
+    // يظل التقدم محفوظاً محلياً على جهاز الطالب حتى لو تعذر الاتصال بالشبكة
+  }
 }
 
 async function init() {
@@ -153,6 +206,16 @@ function renderQuiz() {
   });
 }
 
+function openFeedbackModal() {
+  document.getElementById("feedbackStatus").textContent = "";
+  document.getElementById("feedbackNote").value = "";
+  document.getElementById("feedbackModal").classList.remove("hidden");
+}
+
+function closeFeedbackModal() {
+  document.getElementById("feedbackModal").classList.add("hidden");
+}
+
 function bindEvents() {
   document.getElementById("ageFilter").addEventListener("change", renderLibrary);
 
@@ -188,17 +251,61 @@ function bindEvents() {
     window.speechSynthesis.speak(utterance);
   });
 
-  document.getElementById("completeBtn").addEventListener("click", () => {
+  document.getElementById("completeBtn").addEventListener("click", async () => {
+    if (!state.currentStory) return;
     const id = state.currentStory.id;
     if (!state.progress.completed.includes(id)) {
       state.progress.completed.push(id);
       saveProgress();
+      await syncCompletionToSupabase(id);
     }
     alert("تم حفظ إنجازك بنجاح!");
   });
 
   document.getElementById("reportBtn").addEventListener("click", () => {
-    alert("يمكنك تسجيل الملاحظة اللغوية في ملف القصة أو عبر GitHub Issues لمراجعتها.");
+    if (!state.currentStory) return;
+    openFeedbackModal();
+  });
+
+  document.getElementById("closeFeedbackModal").addEventListener("click", closeFeedbackModal);
+
+  document.getElementById("feedbackForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!state.currentStory) return;
+
+    const issueType = document.getElementById("issueType").value;
+    const note = document.getElementById("feedbackNote").value.trim();
+    const statusEl = document.getElementById("feedbackStatus");
+    const submitBtn = document.getElementById("submitFeedbackBtn");
+
+    if (note.length < 5) {
+      statusEl.textContent = "يرجى كتابة ملاحظة أوضح (5 أحرف على الأقل).";
+      return;
+    }
+
+    submitBtn.disabled = true;
+    statusEl.textContent = "جارٍ إرسال التنبيه...";
+
+    try {
+      const result = await sendLinguisticFeedback({
+        storyId: state.currentStory.id,
+        issueType,
+        note
+      });
+
+      if (result.ok) {
+        statusEl.textContent = "تم إرسال التنبيه اللغوي بنجاح، شكراً لمساهمتك في إتقان اللغة!";
+        document.getElementById("feedbackForm").reset();
+      } else if (result.offlineOrUnconfigured) {
+        statusEl.textContent = "أضف رابط ومفتاح Supabase في app.js لتفعيل الإرسال السحابي المباشر.";
+      } else {
+        statusEl.textContent = "تعذر الإرسال حالياً، حاول مرة أخرى لاحقاً.";
+      }
+    } catch {
+      statusEl.textContent = "لا يوجد اتصال بالإنترنت حالياً؛ يمكنك المحاولة عند عودة الاتصال.";
+    } finally {
+      submitBtn.disabled = false;
+    }
   });
 
   document.getElementById("closeModal").addEventListener("click", () => {
