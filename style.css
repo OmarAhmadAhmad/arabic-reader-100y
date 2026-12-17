@@ -7,7 +7,7 @@
   --accent: #1b6b58;
   --accent-hover: #145445;
   --accent-soft: #e3f2ed;
-  --warm: #d97724;
+  --warm: #c96a1b;
   --warm-soft: #fdf0e4;
   --border: #dfd6c5;
   --shadow: 0 10px 28px rgba(28, 36, 43, 0.06);
@@ -145,6 +145,7 @@ select, .btn {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  align-items: center;
   gap: 1.25rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -338,8 +339,39 @@ select, .btn {
   background: var(--surface-soft);
   border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 0.9rem 1rem;
+  padding: 0.95rem 1.05rem;
   margin-bottom: 0.85rem;
+}
+
+.quiz-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin: 0.65rem 0;
+}
+
+.quiz-option-btn {
+  text-align: right;
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
+.quiz-option-btn.correct {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.quiz-option-btn.wrong {
+  background: var(--warm-soft);
+  border-color: var(--warm);
 }
 
 .reader-footer {
