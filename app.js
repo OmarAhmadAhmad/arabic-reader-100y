@@ -12,6 +12,7 @@ const SUPABASE_HEADERS = {
 const state = {
   stories: [],
   currentStory: null,
+  currentSceneIdx: 0,
   fontSizeRem: 1.25,
   progress: loadProgress()
 };
@@ -37,6 +38,14 @@ function renderStats() {
   const rootsEl = document.getElementById("rootsCount");
   if (completedEl) completedEl.textContent = state.progress.completed.length;
   if (rootsEl) rootsEl.textContent = state.progress.roots.length;
+}
+
+function stripDiacritics(str = "") {
+  return String(str).replace(/[\u064B-\u065F\u0670]/g, "");
+}
+
+function applyTextMode(str = "", mode = "full") {
+  return mode === "plain" ? stripDiacritics(str) : String(str);
 }
 
 function isSupabaseConfigured() {
@@ -83,12 +92,12 @@ async function syncCompletionToSupabase(storyId) {
   }
 }
 
-function normalizeStory(raw, indexFallback = {}) {
-  const id = raw.id || indexFallback.id || "story-001";
-  const title = raw.title || indexFallback.title || "قصة بدون عنوان";
-  const ageGroup = raw.age_group || indexFallback.age_group || "7-14";
-  const track = raw.track || indexFallback.track || "";
-  const status = raw.status || indexFallback.status || "verified";
+function normalizeStory(raw = {}, fallback = {}) {
+  const id = raw.id || fallback.id || "story-001";
+  const title = raw.title || fallback.title || "قصة بدون عنوان";
+  const ageGroup = raw.age_group || fallback.age_group || "7–14 سنة";
+  const track = raw.track || fallback.track || "";
+  const status = raw.status || fallback.status || "verified";
   const sources = Array.isArray(raw.sources) && raw.sources.length
     ? raw.sources
     : (raw.source ? [raw.source] : ["مكتبة القصص التفاعلية"]);
@@ -98,18 +107,28 @@ function normalizeStory(raw, indexFallback = {}) {
     ? raw.body
     : scenes.map(sc => sc.text || "").filter(Boolean).join("\n\n");
 
-  const summary = raw.summary || indexFallback.summary || body.slice(0, 110);
-  const cover = raw.cover || indexFallback.cover || scenes[0]?.image || "";
+  const summary = raw.summary || fallback.summary || stripDiacritics(body).slice(0, 110);
+  const cover = raw.cover || fallback.cover || scenes[0]?.image || "";
 
   let roots = Array.isArray(raw.roots) ? [...raw.roots] : [];
   if (roots.length === 0) {
+    if (fallback.root_highlight) {
+      roots.push({
+        word: title,
+        root: fallback.root_highlight,
+        meaning: summary || "جذر محوري في القصة."
+      });
+    }
     scenes.forEach(sc => {
       if (sc.root) {
-        roots.push({
-          word: sc.root_word || sc.root,
-          root: sc.root,
-          meaning: sc.root_meaning || `جذر ورد في مشهد: ${sc.text ? sc.text.slice(0, 60) + "..." : title}`
-        });
+        const exists = roots.some(r => r.root === sc.root && r.word === (sc.root_word || sc.root));
+        if (!exists) {
+          roots.push({
+            word: sc.root_word || sc.root,
+            root: sc.root,
+            meaning: sc.root_meaning || `جذر مرتبط بالمشهد: ${stripDiacritics(sc.text || "").slice(0, 65)}...`
+          });
+        }
       }
     });
   }
@@ -123,13 +142,14 @@ function normalizeStory(raw, indexFallback = {}) {
           : "";
         questions.push({
           q: sc.quiz.question,
-          a: [correctOpt, sc.quiz.explanation].filter(Boolean).join(" — ") || "راجع المشهد للإجابة."
+          a: [correctOpt, sc.quiz.explanation].filter(Boolean).join(" — ") || "راجع أحداث المشهد."
         });
       }
     });
   }
 
   return {
+    ...fallback,
     ...raw,
     id,
     title,
@@ -142,31 +162,30 @@ function normalizeStory(raw, indexFallback = {}) {
     cover,
     scenes,
     roots,
-    questions,
-    file: raw.file || indexFallback.file || `stories/${id}.json`
+    questions
   };
 }
 
 async function fetchAllStories() {
-  let indexData = [];
+  let indexList = [];
   try {
-    const idxRes = await fetch("stories/stories-index.json");
-    if (idxRes.ok) {
-      indexData = await idxRes.json();
+    const res = await fetch("stories/stories-index.json");
+    if (res.ok) {
+      indexList = await res.json();
     }
   } catch {
-    indexData = [];
+    indexList = [];
   }
 
-  if (Array.isArray(indexData) && indexData.length > 0) {
+  if (Array.isArray(indexList) && indexList.length > 0) {
     const loaded = await Promise.all(
-      indexData.map(async (item) => {
+      indexList.map(async (item) => {
         const filePath = item.file || `stories/${item.id}.json`;
         try {
           const r = await fetch(filePath);
           if (!r.ok) return normalizeStory(item, item);
-          const fullJson = await r.json();
-          return normalizeStory(fullJson, item);
+          const full = await r.json();
+          return normalizeStory(full, item);
         } catch {
           return normalizeStory(item, item);
         }
@@ -175,9 +194,8 @@ async function fetchAllStories() {
     return loaded;
   }
 
-  // احتياطي في حال عدم وجود stories-index.json: تحميل story-001.json حتى story-100.json
   const ids = Array.from({ length: 100 }, (_, i) => `story-${String(i + 1).padStart(3, "0")}`);
-  const results = await Promise.all(
+  const fallbackList = await Promise.all(
     ids.map(async (id) => {
       try {
         const r = await fetch(`stories/${id}.json`);
@@ -189,16 +207,21 @@ async function fetchAllStories() {
       }
     })
   );
-  return results.filter(Boolean);
+  return fallbackList.filter(Boolean);
 }
 
-function matchesAgeFilter(story, ageFilter) {
-  if (!ageFilter || ageFilter === "all") return true;
-  if (story.age_group === ageFilter || story.age_group === "7-14") return true;
-  if (ageFilter === "7-10" && story.track === "young") return true;
-  if (ageFilter === "11-14" && story.track === "mid") return true;
-  if ((ageFilter === "15+" || ageFilter === "senior") && story.track === "senior") return true;
-  return false;
+function matchesAgeFilter(story, filterVal) {
+  if (!filterVal || filterVal === "all") return true;
+  if (filterVal === "7-10") {
+    return story.track === "young" || String(story.age_group).includes("7–10") || String(story.age_group).includes("7-10");
+  }
+  if (filterVal === "11-14") {
+    return story.track === "mid" || String(story.age_group).includes("11–14") || String(story.age_group).includes("11-14");
+  }
+  if (filterVal === "15+") {
+    return story.track === "senior" || String(story.age_group).includes("15+");
+  }
+  return story.age_group === filterVal;
 }
 
 async function init() {
@@ -206,15 +229,14 @@ async function init() {
   bindEvents();
   const grid = document.getElementById("libraryView");
   if (grid) {
-    grid.innerHTML = `<p class="subtitle">جارٍ تحميل القصص...</p>`;
+    grid.innerHTML = `<p class="subtitle">جارٍ تحميل مكتبة القصص...</p>`;
   }
   state.stories = await fetchAllStories();
   renderLibrary();
 }
 
 function renderLibrary() {
-  const ageFilterEl = document.getElementById("ageFilter");
-  const ageFilter = ageFilterEl ? ageFilterEl.value : "all";
+  const ageFilter = document.getElementById("ageFilter")?.value || "all";
   const grid = document.getElementById("libraryView");
   if (!grid) return;
   grid.innerHTML = "";
@@ -222,7 +244,7 @@ function renderLibrary() {
   const filtered = state.stories.filter(s => matchesAgeFilter(s, ageFilter));
 
   if (filtered.length === 0) {
-    grid.innerHTML = `<p class="subtitle">لا توجد قصص مطابقة للفلتر المحدد حالياً.</p>`;
+    grid.innerHTML = `<p class="subtitle">لا توجد قصص مطابقة للفئة المحددة.</p>`;
     return;
   }
 
@@ -231,16 +253,16 @@ function renderLibrary() {
     card.className = "card";
     const statusLabel = story.status === "verified" ? "مُراجع لغوياً" : "قيد المراجعة";
     const coverHtml = story.cover
-      ? `<img src="${story.cover}" alt="${story.title}" loading="lazy" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;margin-bottom:0.5rem;" />`
+      ? `<img class="card-cover" src="${story.cover}" alt="${stripDiacritics(story.title)}" loading="lazy" onerror="this.style.display='none'" />`
       : "";
 
     card.innerHTML = `
       <div>
         ${coverHtml}
-        <span class="tag">العمر: ${story.age_group}</span>
+        <span class="tag">${story.track_label || story.age_group}</span>
         <span class="tag">${statusLabel}</span>
         <h3>${story.title}</h3>
-        <p class="subtitle">${(story.summary || "").slice(0, 110)}...</p>
+        <p class="subtitle">${(story.summary || "").slice(0, 115)}...</p>
       </div>
       <button type="button" class="btn btn-primary" data-id="${story.id}">ابدأ القراءة</button>
     `;
@@ -251,66 +273,99 @@ function renderLibrary() {
 
 function openStory(story) {
   state.currentStory = story;
+  state.currentSceneIdx = 0;
   document.getElementById("libraryView").classList.add("hidden");
   document.getElementById("readerView").classList.remove("hidden");
   document.getElementById("storyTitle").textContent = story.title;
   document.getElementById("storyMeta").textContent =
-    `الفئة العمرية: ${story.age_group} • المصادر: ${story.sources.join("، ")}`;
+    `الفئة العمرية: ${story.age_group}${story.read_time ? ` • مدة القراءة: ${story.read_time}` : ""} • المصادر: ${story.sources.join("، ")}`;
 
   renderStoryText();
   renderRoots();
   renderQuiz();
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function getDiacriticsText(story, mode) {
+  if (Array.isArray(story.scenes) && story.scenes.length > 0) {
+    const scene = story.scenes[state.currentSceneIdx] || story.scenes[0];
+    return applyTextMode(scene.text || "", mode);
+  }
   if (mode === "full" && story.diacritics?.full) return story.diacritics.full;
   if (mode === "light" && story.diacritics?.light) return story.diacritics.light;
-  return story.body || "";
-}
-
-function escapeRegExp(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return applyTextMode(story.body || "", mode);
 }
 
 function renderStoryText() {
   const story = state.currentStory;
-  const modeEl = document.getElementById("diacriticsMode");
-  const mode = modeEl ? modeEl.value : "none";
-  let text = getDiacriticsText(story, mode);
+  if (!story) return;
 
-  (story.roots || []).forEach(item => {
-    if (!item.word) return;
-    const pattern = new RegExp(`(${escapeRegExp(item.word)})`, "g");
-    text = text.replace(
-      pattern,
-      `<span class="root-word" data-word="${item.word}">$1</span>`
-    );
-  });
-
+  const mode = document.getElementById("diacriticsMode")?.value || "full";
   const bodyEl = document.getElementById("storyBody");
   bodyEl.style.fontSize = `${state.fontSizeRem}rem`;
-  bodyEl.innerHTML = text.replace(/\n\n/g, "</p><p>").replace(/^/, "<p>").concat("</p>");
 
-  bodyEl.querySelectorAll(".root-word").forEach(el => {
-    el.addEventListener("click", () => showRootModal(el.dataset.word));
-  });
+  if (Array.isArray(story.scenes) && story.scenes.length > 0) {
+    const scene = story.scenes[state.currentSceneIdx] || story.scenes[0];
+    const imgHtml = scene.image
+      ? `<img class="scene-img" src="${scene.image}" alt="${stripDiacritics(scene.image_alt || story.title)}" onerror="this.style.display='none'" />`
+      : "";
+    const rootBadge = scene.root
+      ? `<p><span class="tag">جذر المشهد: ${scene.root}</span></p>`
+      : "";
+
+    bodyEl.innerHTML = `
+      ${imgHtml}
+      ${rootBadge}
+      <p>${applyTextMode(scene.text || "", mode)}</p>
+      <div class="scene-nav">
+        <button id="prevSceneBtn" type="button" class="btn btn-secondary" ${state.currentSceneIdx === 0 ? "disabled" : ""}>← المشهد السابق</button>
+        <span class="subtitle">مشهد ${state.currentSceneIdx + 1} من ${story.scenes.length}</span>
+        <button id="nextSceneBtn" type="button" class="btn btn-primary" ${state.currentSceneIdx >= story.scenes.length - 1 ? "disabled" : ""}>المشهد التالي →</button>
+      </div>
+    `;
+
+    document.getElementById("prevSceneBtn")?.addEventListener("click", () => {
+      if (state.currentSceneIdx > 0) {
+        state.currentSceneIdx -= 1;
+        renderStoryText();
+      }
+    });
+
+    document.getElementById("nextSceneBtn")?.addEventListener("click", () => {
+      if (state.currentSceneIdx < story.scenes.length - 1) {
+        state.currentSceneIdx += 1;
+        renderStoryText();
+      }
+    });
+    return;
+  }
+
+  const rawText = getDiacriticsText(story, mode);
+  const paragraphs = rawText.split(/\n\n+/).map(p => `<p>${p}</p>`).join("");
+  bodyEl.innerHTML = paragraphs;
 }
 
 function renderRoots() {
   const list = document.getElementById("rootsList");
   list.innerHTML = "";
-  (state.currentStory.roots || []).forEach(item => {
+  const roots = state.currentStory?.roots || [];
+  if (roots.length === 0) {
+    list.innerHTML = `<span class="subtitle">لا توجد جذور مسجلة لهذه القصة.</span>`;
+    return;
+  }
+
+  roots.forEach(item => {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn btn-secondary";
     btn.textContent = `${item.word} (${item.root})`;
-    btn.addEventListener("click", () => showRootModal(item.word));
+    btn.addEventListener("click", () => showRootModal(item.root, item.word));
     list.appendChild(btn);
   });
 }
 
-function showRootModal(word) {
-  const item = (state.currentStory.roots || []).find(r => r.word === word);
+function showRootModal(rootCode, wordLabel) {
+  const item = (state.currentStory?.roots || []).find(r => r.root === rootCode || r.word === wordLabel);
   if (!item) return;
 
   if (!state.progress.roots.includes(item.root)) {
@@ -319,9 +374,9 @@ function showRootModal(word) {
   }
 
   document.getElementById("modalContent").innerHTML = `
-    <h3>الكلمة: ${item.word}</h3>
+    <h3>الكلمة / المحور: ${item.word}</h3>
     <p><strong>الجذر:</strong> ${item.root}</p>
-    <p><strong>المعنى في السياق:</strong> ${item.meaning}</p>
+    <p><strong>المعنى أو الفكرة:</strong> ${item.meaning}</p>
   `;
   document.getElementById("rootModal").classList.remove("hidden");
 }
@@ -329,7 +384,13 @@ function showRootModal(word) {
 function renderQuiz() {
   const quizEl = document.getElementById("quizList");
   quizEl.innerHTML = "";
-  (state.currentStory.questions || []).forEach((item, idx) => {
+  const questions = state.currentStory?.questions || [];
+  if (questions.length === 0) {
+    quizEl.innerHTML = `<p class="subtitle">لا توجد أسئلة مضافة لهذه القصة.</p>`;
+    return;
+  }
+
+  questions.forEach((item, idx) => {
     const box = document.createElement("div");
     box.style.marginBottom = "0.85rem";
     box.innerHTML = `
