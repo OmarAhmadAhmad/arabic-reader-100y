@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>واحة القراءة العربية (7–14 سنة)</title>
+  <title>واحة القراءة العربية — قصص مصورة وتفاعلية</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body data-theme="light">
@@ -12,15 +15,16 @@
       <span class="brand-badge">ع</span>
       <div>
         <h1>واحة القراءة العربية</h1>
-        <p class="subtitle">متعة القراءة وثراء الجذور (7–14 سنة)</p>
+        <p class="subtitle">قصص مصورة، جذور لغوية، وأسئلة تفاعلية (7–15+ سنة)</p>
       </div>
     </div>
 
     <div class="controls">
       <select id="ageFilter" aria-label="الفئة العمرية">
-        <option value="all">كل الأعمار (7–14)</option>
+        <option value="all">كل الأعمار</option>
         <option value="7-10">الناشئة الصغار (7–10)</option>
         <option value="11-14">اليافعون (11–14)</option>
+        <option value="15+">الكبار (15+)</option>
       </select>
 
       <button id="themeToggle" type="button" class="btn btn-ghost">الوضع الليلي</button>
@@ -31,6 +35,7 @@
     <section class="stats-bar" id="statsBar">
       <div>قصص مكتملة: <strong id="completedCount">0</strong></div>
       <div>جذور مكتسبة: <strong id="rootsCount">0</strong></div>
+      <div class="subtitle" id="storiesCountLabel"></div>
     </section>
 
     <section id="libraryView" class="grid"></section>
@@ -55,12 +60,12 @@
       <div id="storyBody" class="story-body"></div>
 
       <section class="roots-panel">
-        <h3>جذور القصة (انقر على الكلمة في النص أو هنا)</h3>
+        <h3>جذور القصة (انقر لاستعراض الجذر والمعنى)</h3>
         <div id="rootsList" class="roots-chips"></div>
       </section>
 
       <section class="quiz-panel">
-        <h3>أسئلة سريعة بعد القراءة</h3>
+        <h3>أسئلة وتفاعل القصة</h3>
         <div id="quizList"></div>
       </section>
 
