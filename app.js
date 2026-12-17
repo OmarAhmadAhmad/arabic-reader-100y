@@ -13,7 +13,7 @@ const state = {
   stories: [],
   currentStory: null,
   currentSceneIdx: 0,
-  fontSizeRem: 1.25,
+  fontSizeRem: 1.28,
   progress: loadProgress()
 };
 
@@ -46,6 +46,43 @@ function stripDiacritics(str = "") {
 
 function applyTextMode(str = "", mode = "full") {
   return mode === "plain" ? stripDiacritics(str) : String(str);
+}
+
+function buildAssetCandidates(rawPath = "", storyId = "story-001", kind = "cover", sceneNum = 1) {
+  const candidates = [];
+  const clean = String(rawPath || "").trim().replace(/^\/+/, "");
+  if (clean) {
+    candidates.push(clean);
+    if (clean.startsWith("assets/")) {
+      candidates.push(`assets/${clean}`);
+    }
+  }
+  if (kind === "cover") {
+    candidates.push(`assets/stories/${storyId}/cover.svg`);
+    candidates.push(`assets/stories/${storyId}/cover.png`);
+    candidates.push(`assets/stories/${storyId}/scene-1.svg`);
+  } else {
+    candidates.push(`assets/stories/${storyId}/scene-${sceneNum}.svg`);
+    candidates.push(`assets/stories/${storyId}/scene-${sceneNum}.png`);
+    candidates.push(`assets/stories/${storyId}/cover.svg`);
+  }
+  return [...new Set(candidates)];
+}
+
+function attachSmartImageFallback(imgEl, candidates = []) {
+  if (!imgEl || !Array.isArray(candidates) || candidates.length === 0) return;
+  let idx = 0;
+  imgEl.src = candidates[0];
+  imgEl.addEventListener("error", () => {
+    idx += 1;
+    if (idx < candidates.length) {
+      imgEl.src = candidates[idx];
+    } else {
+      const wrap = imgEl.closest(".card-cover-wrap, .scene-img-wrap");
+      if (wrap) wrap.style.display = "none";
+      else imgEl.style.display = "none";
+    }
+  });
 }
 
 function isSupabaseConfigured() {
@@ -107,8 +144,8 @@ function normalizeStory(raw = {}, fallback = {}) {
     ? raw.body
     : scenes.map(sc => sc.text || "").filter(Boolean).join("\n\n");
 
-  const summary = raw.summary || fallback.summary || stripDiacritics(body).slice(0, 110);
-  const cover = raw.cover || fallback.cover || scenes[0]?.image || "";
+  const summary = raw.summary || fallback.summary || stripDiacritics(body).slice(0, 115);
+  const cover = raw.cover || fallback.cover || scenes[0]?.image || `assets/stories/${id}/cover.svg`;
 
   let roots = Array.isArray(raw.roots) ? [...raw.roots] : [];
   if (roots.length === 0) {
@@ -229,7 +266,7 @@ async function init() {
   bindEvents();
   const grid = document.getElementById("libraryView");
   if (grid) {
-    grid.innerHTML = `<p class="subtitle">جارٍ تحميل مكتبة القصص...</p>`;
+    grid.innerHTML = `<p class="subtitle">جارٍ تحميل قصص واحة القراءة...</p>`;
   }
   state.stories = await fetchAllStories();
   renderLibrary();
@@ -252,20 +289,27 @@ function renderLibrary() {
     const card = document.createElement("div");
     card.className = "card";
     const statusLabel = story.status === "verified" ? "مُراجع لغوياً" : "قيد المراجعة";
-    const coverHtml = story.cover
-      ? `<img class="card-cover" src="${story.cover}" alt="${stripDiacritics(story.title)}" loading="lazy" onerror="this.style.display='none'" />`
-      : "";
+    const candidates = buildAssetCandidates(story.cover, story.id, "cover", 1);
 
     card.innerHTML = `
       <div>
-        ${coverHtml}
-        <span class="tag">${story.track_label || story.age_group}</span>
-        <span class="tag">${statusLabel}</span>
+        <div class="card-cover-wrap">
+          <img class="card-cover" alt="${stripDiacritics(story.title)}" loading="lazy" />
+        </div>
+        <div class="card-tags">
+          <span class="tag">${story.track_label || story.age_group}</span>
+          <span class="tag tag-warm">${story.read_time || "3 دقائق"}</span>
+          <span class="tag">${statusLabel}</span>
+        </div>
         <h3>${story.title}</h3>
         <p class="subtitle">${(story.summary || "").slice(0, 115)}...</p>
       </div>
       <button type="button" class="btn btn-primary" data-id="${story.id}">ابدأ القراءة</button>
     `;
+
+    const imgEl = card.querySelector(".card-cover");
+    attachSmartImageFallback(imgEl, candidates);
+
     card.querySelector("button").addEventListener("click", () => openStory(story));
     grid.appendChild(card);
   });
@@ -306,23 +350,40 @@ function renderStoryText() {
 
   if (Array.isArray(story.scenes) && story.scenes.length > 0) {
     const scene = story.scenes[state.currentSceneIdx] || story.scenes[0];
-    const imgHtml = scene.image
-      ? `<img class="scene-img" src="${scene.image}" alt="${stripDiacritics(scene.image_alt || story.title)}" onerror="this.style.display='none'" />`
-      : "";
+    const sceneNum = state.currentSceneIdx + 1;
+    const candidates = buildAssetCandidates(scene.image, story.id, "scene", sceneNum);
     const rootBadge = scene.root
-      ? `<p><span class="tag">جذر المشهد: ${scene.root}</span></p>`
+      ? `<div class="card-tags"><span class="tag">جذر المشهد: ${scene.root}</span></div>`
       : "";
 
+    const dotsHtml = story.scenes
+      .map((_, i) => `<button type="button" class="scene-dot ${i === state.currentSceneIdx ? "active" : ""}" aria-label="مشهد ${i + 1}" data-idx="${i}"></button>`)
+      .join("");
+
     bodyEl.innerHTML = `
-      ${imgHtml}
-      ${rootBadge}
-      <p>${applyTextMode(scene.text || "", mode)}</p>
-      <div class="scene-nav">
-        <button id="prevSceneBtn" type="button" class="btn btn-secondary" ${state.currentSceneIdx === 0 ? "disabled" : ""}>← المشهد السابق</button>
-        <span class="subtitle">مشهد ${state.currentSceneIdx + 1} من ${story.scenes.length}</span>
-        <button id="nextSceneBtn" type="button" class="btn btn-primary" ${state.currentSceneIdx >= story.scenes.length - 1 ? "disabled" : ""}>المشهد التالي →</button>
+      <div class="story-book-stage">
+        <div class="scene-img-wrap">
+          <img class="scene-img" alt="${stripDiacritics(scene.image_alt || story.title)}" />
+        </div>
+        ${rootBadge}
+        <p>${applyTextMode(scene.text || "", mode)}</p>
+        <div class="scene-dots">${dotsHtml}</div>
+        <div class="scene-nav">
+          <button id="prevSceneBtn" type="button" class="btn btn-secondary" ${state.currentSceneIdx === 0 ? "disabled" : ""}>← المشهد السابق</button>
+          <span class="subtitle">صفحة ${sceneNum} من ${story.scenes.length}</span>
+          <button id="nextSceneBtn" type="button" class="btn btn-primary" ${state.currentSceneIdx >= story.scenes.length - 1 ? "disabled" : ""}>المشهد التالي →</button>
+        </div>
       </div>
     `;
+
+    attachSmartImageFallback(bodyEl.querySelector(".scene-img"), candidates);
+
+    bodyEl.querySelectorAll(".scene-dot").forEach(dot => {
+      dot.addEventListener("click", () => {
+        state.currentSceneIdx = Number(dot.dataset.idx);
+        renderStoryText();
+      });
+    });
 
     document.getElementById("prevSceneBtn")?.addEventListener("click", () => {
       if (state.currentSceneIdx > 0) {
@@ -342,7 +403,7 @@ function renderStoryText() {
 
   const rawText = getDiacriticsText(story, mode);
   const paragraphs = rawText.split(/\n\n+/).map(p => `<p>${p}</p>`).join("");
-  bodyEl.innerHTML = paragraphs;
+  bodyEl.innerHTML = `<div class="story-book-stage">${paragraphs}</div>`;
 }
 
 function renderRoots() {
@@ -374,7 +435,7 @@ function showRootModal(rootCode, wordLabel) {
   }
 
   document.getElementById("modalContent").innerHTML = `
-    <h3>الكلمة / المحور: ${item.word}</h3>
+    <h3>${item.word}</h3>
     <p><strong>الجذر:</strong> ${item.root}</p>
     <p><strong>المعنى أو الفكرة:</strong> ${item.meaning}</p>
   `;
@@ -392,11 +453,11 @@ function renderQuiz() {
 
   questions.forEach((item, idx) => {
     const box = document.createElement("div");
-    box.style.marginBottom = "0.85rem";
+    box.className = "quiz-card";
     box.innerHTML = `
       <p><strong>${idx + 1}. ${item.q}</strong></p>
       <button type="button" class="btn btn-ghost">إظهار الإجابة</button>
-      <p class="subtitle hidden" style="margin-top:0.35rem;">${item.a}</p>
+      <p class="subtitle hidden" style="margin-top:0.45rem;">${item.a}</p>
     `;
     const btn = box.querySelector("button");
     const ans = box.querySelectorAll("p")[1];
