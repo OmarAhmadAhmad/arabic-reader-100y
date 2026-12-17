@@ -98,13 +98,14 @@ select, .btn {
 }
 
 .container {
-  max-width: 920px;
+  max-width: 960px;
   margin: 1.5rem auto;
   padding: 0 1rem 3rem;
 }
 
 .stats-bar {
   display: flex;
+  flex-wrap: wrap;
   gap: 1.5rem;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -130,6 +131,15 @@ select, .btn {
   gap: 0.75rem;
 }
 
+.card-cover {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 10px;
+  margin-bottom: 0.5rem;
+  background: var(--accent-soft);
+}
+
 .tag {
   display: inline-block;
   font-size: 0.78rem;
@@ -137,6 +147,7 @@ select, .btn {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
+  margin-left: 0.25rem;
 }
 
 .reader {
@@ -158,6 +169,15 @@ select, .btn {
   color: var(--muted);
   font-size: 0.9rem;
   margin: 0.35rem 0 1rem;
+}
+
+.scene-img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  border-radius: 14px;
+  margin-bottom: 1rem;
+  border: 1px solid var(--border);
 }
 
 .story-body {
@@ -185,6 +205,14 @@ select, .btn {
   margin-top: 1.25rem;
 }
 
+.scene-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
 .reader-footer {
   margin-top: 1.5rem;
   padding-top: 1rem;
@@ -202,6 +230,7 @@ select, .btn {
   display: grid;
   place-items: center;
   padding: 1rem;
+  z-index: 50;
 }
 
 .modal-card {
@@ -209,7 +238,7 @@ select, .btn {
   background: var(--surface);
   border-radius: 16px;
   padding: 1.5rem;
-  max-width: 420px;
+  max-width: 440px;
   width: 100%;
 }
 
