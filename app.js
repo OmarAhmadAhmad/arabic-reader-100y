@@ -40,6 +40,14 @@ function renderStats() {
   if (rootsEl) rootsEl.textContent = state.progress.roots.length;
 }
 
+function updateStoriesCountLabel(shownCount, totalCount) {
+  const labelEl = document.getElementById("storiesCountLabel");
+  if (!labelEl) return;
+  labelEl.textContent = shownCount === totalCount
+    ? `إجمالي القصص المعروضة: ${shownCount}`
+    : `المعروض: ${shownCount} من ${totalCount} قصة`;
+}
+
 function stripDiacritics(str = "") {
   return String(str).replace(/[\u064B-\u065F\u0670]/g, "");
 }
@@ -132,12 +140,12 @@ async function syncCompletionToSupabase(storyId) {
 function normalizeStory(raw = {}, fallback = {}) {
   const id = raw.id || fallback.id || "story-001";
   const title = raw.title || fallback.title || "قصة بدون عنوان";
-  const ageGroup = raw.age_group || fallback.age_group || "7–14 سنة";
+  const ageGroup = raw.age_group || fallback.age_group || "7–10 سنوات";
   const track = raw.track || fallback.track || "";
   const status = raw.status || fallback.status || "verified";
   const sources = Array.isArray(raw.sources) && raw.sources.length
     ? raw.sources
-    : (raw.source ? [raw.source] : ["مكتبة القصص التفاعلية"]);
+    : (raw.source ? [raw.source] : ["واحة القراءة العربية"]);
 
   const scenes = Array.isArray(raw.scenes) ? raw.scenes : [];
   const body = typeof raw.body === "string" && raw.body.trim()
@@ -149,21 +157,23 @@ function normalizeStory(raw = {}, fallback = {}) {
 
   let roots = Array.isArray(raw.roots) ? [...raw.roots] : [];
   if (roots.length === 0) {
-    if (fallback.root_highlight) {
+    if (fallback.root_highlight || raw.root_highlight) {
+      const mainRoot = raw.root_highlight || fallback.root_highlight;
       roots.push({
         word: title,
-        root: fallback.root_highlight,
+        root: mainRoot,
         meaning: summary || "جذر محوري في القصة."
       });
     }
     scenes.forEach(sc => {
       if (sc.root) {
-        const exists = roots.some(r => r.root === sc.root && r.word === (sc.root_word || sc.root));
+        const label = sc.root_word || `مشهد ${sc.scene_number || ""}`.trim();
+        const exists = roots.some(r => r.root === sc.root && r.word === label);
         if (!exists) {
           roots.push({
-            word: sc.root_word || sc.root,
+            word: label,
             root: sc.root,
-            meaning: sc.root_meaning || `جذر مرتبط بالمشهد: ${stripDiacritics(sc.text || "").slice(0, 65)}...`
+            meaning: sc.root_meaning || `جذر مرتبط بأحداث هذا المشهد.`
           });
         }
       }
@@ -172,14 +182,16 @@ function normalizeStory(raw = {}, fallback = {}) {
 
   let questions = Array.isArray(raw.questions) ? [...raw.questions] : [];
   if (questions.length === 0) {
-    scenes.forEach(sc => {
+    scenes.forEach((sc, idx) => {
       if (sc.quiz && sc.quiz.question) {
-        const correctOpt = Array.isArray(sc.quiz.options)
-          ? sc.quiz.options[sc.quiz.answer_index]
-          : "";
         questions.push({
           q: sc.quiz.question,
-          a: [correctOpt, sc.quiz.explanation].filter(Boolean).join(" — ") || "راجع أحداث المشهد."
+          options: Array.isArray(sc.quiz.options) ? sc.quiz.options : [],
+          answer_index: typeof sc.quiz.answer_index === "number" ? sc.quiz.answer_index : 0,
+          explanation: sc.quiz.explanation || "",
+          a: Array.isArray(sc.quiz.options)
+            ? [sc.quiz.options[sc.quiz.answer_index ?? 0], sc.quiz.explanation].filter(Boolean).join(" — ")
+            : (sc.quiz.explanation || "راجع أحداث المشهد.")
         });
       }
     });
@@ -279,6 +291,7 @@ function renderLibrary() {
   grid.innerHTML = "";
 
   const filtered = state.stories.filter(s => matchesAgeFilter(s, ageFilter));
+  updateStoriesCountLabel(filtered.length, state.stories.length);
 
   if (filtered.length === 0) {
     grid.innerHTML = `<p class="subtitle">لا توجد قصص مطابقة للفئة المحددة.</p>`;
@@ -302,7 +315,7 @@ function renderLibrary() {
           <span class="tag">${statusLabel}</span>
         </div>
         <h3>${story.title}</h3>
-        <p class="subtitle">${(story.summary || "").slice(0, 115)}...</p>
+        <p class="subtitle">${(story.summary || "").slice(0, 120)}</p>
       </div>
       <button type="button" class="btn btn-primary" data-id="${story.id}">ابدأ القراءة</button>
     `;
@@ -370,7 +383,7 @@ function renderStoryText() {
         <div class="scene-dots">${dotsHtml}</div>
         <div class="scene-nav">
           <button id="prevSceneBtn" type="button" class="btn btn-secondary" ${state.currentSceneIdx === 0 ? "disabled" : ""}>← المشهد السابق</button>
-          <span class="subtitle">صفحة ${sceneNum} من ${story.scenes.length}</span>
+          <span class="subtitle">مشهد ${sceneNum} من ${story.scenes.length}</span>
           <button id="nextSceneBtn" type="button" class="btn btn-primary" ${state.currentSceneIdx >= story.scenes.length - 1 ? "disabled" : ""}>المشهد التالي →</button>
         </div>
       </div>
@@ -454,14 +467,42 @@ function renderQuiz() {
   questions.forEach((item, idx) => {
     const box = document.createElement("div");
     box.className = "quiz-card";
+
+    const hasOptions = Array.isArray(item.options) && item.options.length > 0;
+    const optionsHtml = hasOptions
+      ? `<div class="quiz-options">${item.options.map((opt, oIdx) =>
+          `<button type="button" class="quiz-option-btn" data-oidx="${oIdx}">${opt}</button>`
+        ).join("")}</div>`
+      : "";
+
     box.innerHTML = `
       <p><strong>${idx + 1}. ${item.q}</strong></p>
+      ${optionsHtml}
       <button type="button" class="btn btn-ghost">إظهار الإجابة</button>
-      <p class="subtitle hidden" style="margin-top:0.45rem;">${item.a}</p>
+      <p class="subtitle hidden" style="margin-top:0.5rem;">${item.a || item.explanation || ""}</p>
     `;
-    const btn = box.querySelector("button");
-    const ans = box.querySelectorAll("p")[1];
-    btn.addEventListener("click", () => ans.classList.toggle("hidden"));
+
+    const feedbackP = box.querySelectorAll("p")[1];
+    const toggleBtn = box.querySelector(".btn-ghost");
+    toggleBtn?.addEventListener("click", () => feedbackP.classList.toggle("hidden"));
+
+    if (hasOptions) {
+      box.querySelectorAll(".quiz-option-btn").forEach(optBtn => {
+        optBtn.addEventListener("click", () => {
+          const chosen = Number(optBtn.dataset.oidx);
+          box.querySelectorAll(".quiz-option-btn").forEach(b => b.classList.remove("correct", "wrong"));
+          if (chosen === item.answer_index) {
+            optBtn.classList.add("correct");
+            feedbackP.textContent = item.explanation || item.a || "إجابة صحيحة!";
+          } else {
+            optBtn.classList.add("wrong");
+            feedbackP.textContent = item.explanation || item.a || "جرّب اختياراً آخر.";
+          }
+          feedbackP.classList.remove("hidden");
+        });
+      });
+    }
+
     quizEl.appendChild(box);
   });
 }
